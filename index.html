@@ -1,0 +1,729 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>五子棋</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@700&family=Noto+Sans+TC:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday game, calm
+   IDEA a kaya wood board on a table, stones with soft light
+   PICTURE the 15x15 board itself, as large as the screen allows
+   COLOUR table ground (warm paper / dark walnut), wood #dcb35c, ink, red last-move mark
+   TYPE Noto Serif TC title + Noto Sans TC text
+   LAYOUT title and status on one line, board below, controls under it; same order on a phone */
+:root{color-scheme:light dark;--bg:light-dark(#f4efe6,#1b1612);--ink:light-dark(#2b2620,#efe6d8);--muted:light-dark(#6b5d4c,#b7a58c);--edge:light-dark(#8b7355,#6b5840);--btn:light-dark(#fff,#2a221b);--btnh:light-dark(#f0e4d0,#3a2f25)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{height:100%}
+body{min-height:100%;margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans TC",-apple-system,"PingFang TC",sans-serif;overflow-x:clip;display:flex;flex-direction:column;align-items:center;gap:32px;padding-block:16px 48px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.game{display:grid;gap:20px;width:min(100%,600px)}
+.wrap{width:min(100%,600px,calc(100svh - 170px));min-width:280px;display:flex;flex-direction:column;gap:12px;justify-self:center}
+@media(min-width:960px){.game{width:min(100%,944px);grid-template-columns:minmax(0,600px) 320px;align-items:start}.side{position:sticky;top:16px}}
+.side{display:flex;flex-direction:column;gap:12px}
+button[aria-pressed=true]{background:#2f6b3a;border-color:#2f6b3a;color:#fff}
+.coach{border:1px solid var(--edge);border-left-width:5px;border-radius:6px;padding:12px 14px;background:var(--btn)}
+.coach h2{margin:0 0 4px;font-size:17px}
+.coach p{margin:0}
+.coach.good{border-left-color:#2f8a46}
+.coach.bad{border-left-color:#c0392b}
+.coach.hint{border-left-color:#2c6fbb}
+#aiNote{margin-top:8px;font-size:15px;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted);margin:0;padding:0;list-style:none}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;border:3px solid;margin-right:5px;vertical-align:-1px}
+.pz h2{margin:0;font-size:18px}
+.pz p{margin:2px 0 8px}
+.guide{width:min(100%,944px)}
+.guide>h2{font:700 clamp(24px,4vw,32px)/1.1 "Noto Serif TC",serif;margin:0 0 16px}
+.cards{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}
+.card{background:var(--btn);border:1px solid var(--edge);border-radius:8px;padding:16px 18px}
+.card h3{margin:0 0 8px;font-size:17px}
+.card ol,.card ul{margin:0;padding-left:1.3em}
+.card li{margin-bottom:6px}
+.shape{white-space:nowrap;letter-spacing:.05em}
+.head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{margin:0;font:700 clamp(28px,5vw,36px)/1.05 "Noto Serif TC",serif;letter-spacing:.08em}
+#status{font-size:17px;font-weight:500;color:var(--muted)}
+#status.win{color:#c0392b}
+canvas{display:block;width:100%;height:auto;aspect-ratio:1;border-radius:6px;box-shadow:0 2px 0 #9c7a3c,0 8px 18px rgba(0,0,0,.25);cursor:pointer;touch-action:manipulation}
+.bar{display:flex;gap:8px;flex-wrap:wrap}
+button,select{font:inherit;font-size:16px;min-height:44px;padding:6px 14px;border-radius:6px;border:1px solid var(--edge);background:var(--btn);color:var(--ink);cursor:pointer}
+select{flex:1 1 220px}
+button:hover,select:hover{background:var(--btnh)}
+button:focus-visible,select:focus-visible{outline:2px solid #c0392b;outline-offset:2px}
+.note{margin:0;font-size:13px;color:var(--muted)}
+</style>
+
+<div class="game">
+<div class="wrap">
+  <div class="head">
+    <h1>五子棋</h1>
+    <div id="status" aria-live="polite"></div>
+  </div>
+  <canvas id="board" width="1200" height="1200" aria-label="15 路棋盤"></canvas>
+  <div class="bar">
+    <select id="mode" aria-label="對戰模式">
+      <option value="ai-white">對電腦（你執黑先手）</option>
+      <option value="ai-black">對電腦（電腦執黑先手）</option>
+      <option value="pvp">雙人對戰</option>
+      <option value="puzzle">練習題</option>
+    </select>
+    <button id="undo">悔棋</button>
+    <button id="restart">重新開始</button>
+  </div>
+  <p class="note">先連成五子者勝，無禁手。紅點是最後一手。</p>
+</div>
+
+<aside class="side">
+  <div class="bar">
+    <button id="teach" aria-pressed="false">教學模式</button>
+    <button id="hint">提示</button>
+  </div>
+  <div class="pz" id="pz" hidden>
+    <h2 id="pzTitle"></h2>
+    <p id="pzGoal"></p>
+    <div class="bar"><button id="pzPrev">上一題</button><button id="pzNext">下一題</button></div>
+  </div>
+  <div id="coach" class="coach" aria-live="polite">
+    <h2 id="coachTitle">教練</h2>
+    <p id="coachText"></p>
+    <p id="aiNote"></p>
+  </div>
+  <ul class="legend" id="legend" hidden>
+    <li><i style="border-color:#d62828"></i>對方下這裡就連五</li>
+    <li><i style="border-color:#f08c00"></i>對方下這裡必勝（活四、四三、三三）</li>
+    <li><i style="border-color:#2c6fbb"></i>提示</li>
+    <li><i style="border-color:#2f8a46"></i>更好的一手</li>
+  </ul>
+</aside>
+</div>
+
+<section class="guide">
+  <h2>如何精進棋藝</h2>
+  <div class="cards">
+    <div class="card">
+      <h3>1. 先認得棋形</h3>
+      <ul>
+        <li><b>活三</b> <span class="shape">＋●●●＋</span> 或 <span class="shape">＋●＋●●＋</span>：再一手就成活四，對方必須擋。</li>
+        <li><b>衝四</b> <span class="shape">○●●●●＋</span> 或 <span class="shape">●●＋●●</span>：只差一子，對方只有一個點能擋。</li>
+        <li><b>活四</b> <span class="shape">＋●●●●＋</span>：兩頭都能連五，擋不住。</li>
+        <li><b>四三</b>：一手同時做出衝四和活三。對方擋四，你把三變活四。</li>
+        <li><b>三三</b>：一手做出兩個活三，對方只能擋一個。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>2. 每一手照這個順序想</h3>
+      <ol>
+        <li>自己能連五嗎？</li>
+        <li>對方有四嗎？有就擋。</li>
+        <li>自己能做活四、四三嗎？</li>
+        <li>對方有活三、四三點嗎？先防。</li>
+        <li>自己做活三或衝四，搶先手。</li>
+        <li>都沒有：靠近棋群，下在能同時連兩條線的點。</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>3. 實戰原則</h3>
+      <ul>
+        <li>一子多用：好點同時延伸自己兩條線、又擋住對方一條。</li>
+        <li>衝四要有後續。衝完沒下文，只是幫對方多擋一子。</li>
+        <li>擋活三擋近端；擋遠端常會被做成活四。</li>
+        <li>進攻時算「連續衝四」：每一手都是四，對方只能被動擋，最後做出四三或雙四。</li>
+        <li>先手比子數重要。對方忙著擋的時候，你在主導棋局。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>4. 怎麼練</h3>
+      <ul>
+        <li>開教學模式對電腦下：每步看點評，棋盤上的橘圈紅圈就是你漏看的威脅。</li>
+        <li>輸了別急著重開：悔棋退到被點評「危險」的那一手，換一步重下。</li>
+        <li>練習題反覆做，做到一眼看出答案。</li>
+        <li>執黑練進攻，選「電腦執黑」練防守。</li>
+        <li>無禁手規則下，黑棋先手已被電腦證明必勝；正式比賽（連珠）會限制黑棋的三三、四四和長連。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<script>
+{
+const N = 15, EMPTY = 0, BLACK = 1, WHITE = 2;
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+const modeEl = document.getElementById('mode');
+const SIZE = canvas.width, PAD = 60, CELL = (SIZE - 2 * PAD) / (N - 1);
+const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
+
+const $ = id => document.getElementById(id);
+let board, turn, history, winner, winLine, aiTimer = null;
+let teach = false, extra = [], pz = 0, pzDone = false;
+
+const isPuzzle = () => modeEl.value === 'puzzle';
+const aiColor = () => modeEl.value === 'ai-white' || isPuzzle() ? WHITE : modeEl.value === 'ai-black' ? BLACK : null;
+const inBounds = (x, y) => x >= 0 && x < N && y >= 0 && y < N;
+const cellName = m => String.fromCharCode(65 + m.x) + (N - m.y);
+const emptyBoard = () => Array.from({ length: N }, () => Array(N).fill(EMPTY));
+
+function reset() {
+  clearTimeout(aiTimer);
+  extra = []; $('aiNote').textContent = '';
+  $('pz').hidden = !isPuzzle();
+  if (isPuzzle()) { loadPuzzle(pz); return; }
+  board = emptyBoard();
+  turn = BLACK; history = []; winner = null; winLine = null;
+  coachIdle();
+  render();
+  maybeAiMove();
+}
+
+function render() { draw(); updateStatus(); }
+
+// Marks shown on the board: coach extras plus, in teaching mode, the opponent's threat points.
+function currentMarks() {
+  const marks = [...extra];
+  if (teach && !isPuzzle() && !winner && turn !== aiColor()) {
+    const o = 3 - turn;
+    for (const m of emptyNear()) {
+      const s = moveInfo(m.x, m.y, o).s;
+      if (s >= FIVE) marks.push({ ...m, kind: 'five' });
+      else if (s >= DOUBLE3) marks.push({ ...m, kind: 'threat' });
+    }
+  }
+  return marks;
+}
+
+const MARK = { five: '#d62828', threat: '#f08c00', hint: '#2c6fbb', better: '#2f8a46' };
+function drawMarks() {
+  for (const m of currentMarks()) {
+    if (board[m.y][m.x]) continue;
+    const cx = PAD + m.x * CELL, cy = PAD + m.y * CELL;
+    ctx.strokeStyle = MARK[m.kind]; ctx.lineWidth = 7;
+    ctx.setLineDash(m.kind === 'five' || m.kind === 'threat' ? [10, 7] : []);
+    if (m.kind === 'hint' || m.kind === 'better') {
+      ctx.fillStyle = m.kind === 'hint' ? 'rgba(44,111,187,.3)' : 'rgba(47,138,70,.3)';
+      ctx.beginPath(); ctx.arc(cx, cy, CELL * 0.4, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(cx, cy, CELL * 0.4, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+
+function draw() {
+  ctx.fillStyle = '#dcb35c';
+  ctx.fillRect(0, 0, SIZE, SIZE);
+  ctx.strokeStyle = '#5a4320'; ctx.lineWidth = 2;
+  for (let i = 0; i < N; i++) {
+    const p = PAD + i * CELL;
+    ctx.beginPath(); ctx.moveTo(PAD, p); ctx.lineTo(SIZE - PAD, p); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p, PAD); ctx.lineTo(p, SIZE - PAD); ctx.stroke();
+  }
+  ctx.fillStyle = '#5a4320';
+  for (const [x, y] of [[3, 3], [3, 11], [11, 3], [11, 11], [7, 7]]) {
+    ctx.beginPath(); ctx.arc(PAD + x * CELL, PAD + y * CELL, 8, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.font = '500 22px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = 0; i < N; i++) {
+    ctx.fillText(String.fromCharCode(65 + i), PAD + i * CELL, PAD * 0.42);
+    ctx.fillText(String(N - i), PAD * 0.42, PAD + i * CELL);
+  }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (board[y][x]) drawStone(x, y, board[y][x]);
+  drawMarks();
+  const last = history[history.length - 1];
+  if (last) {
+    ctx.fillStyle = '#e33';
+    ctx.beginPath(); ctx.arc(PAD + last.x * CELL, PAD + last.y * CELL, 8, 0, Math.PI * 2); ctx.fill();
+  }
+  if (winLine) {
+    ctx.strokeStyle = 'rgba(220,40,40,.85)'; ctx.lineWidth = 10; ctx.lineCap = 'round';
+    const a = winLine[0], b = winLine[winLine.length - 1];
+    ctx.beginPath();
+    ctx.moveTo(PAD + a.x * CELL, PAD + a.y * CELL);
+    ctx.lineTo(PAD + b.x * CELL, PAD + b.y * CELL);
+    ctx.stroke();
+  }
+}
+
+function drawStone(x, y, c) {
+  const cx = PAD + x * CELL, cy = PAD + y * CELL, r = CELL * 0.44;
+  ctx.fillStyle = 'rgba(0,0,0,.25)';
+  ctx.beginPath(); ctx.arc(cx + 3, cy + 4, r, 0, Math.PI * 2); ctx.fill();
+  const g = ctx.createRadialGradient(cx - r / 3, cy - r / 3, r / 6, cx, cy, r);
+  if (c === BLACK) { g.addColorStop(0, '#666'); g.addColorStop(1, '#111'); }
+  else { g.addColorStop(0, '#fff'); g.addColorStop(1, '#c8c8c8'); }
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+}
+
+function updateStatus() {
+  const name = c => (c === BLACK ? '黑' : '白');
+  const ai = aiColor();
+  statusEl.classList.toggle('win', !!winner && winner !== 'draw');
+  if (isPuzzle()) statusEl.textContent = winner ? `${name(winner)}棋連五` : `練習題・${name(turn)}方下`;
+  else if (winner === 'draw') statusEl.textContent = '平手';
+  else if (winner) statusEl.textContent = ai ? (winner === ai ? '電腦獲勝' : '你贏了！') : `${name(winner)}棋獲勝！`;
+  else statusEl.textContent = turn === ai ? '電腦思考中…' : `輪到${name(turn)}棋（第 ${history.length + 1} 手）`;
+}
+
+function findWinLine(x, y) {
+  const c = board[y][x];
+  for (const [dx, dy] of DIRS) {
+    const line = [{ x, y }];
+    for (let s = 1; inBounds(x + dx * s, y + dy * s) && board[y + dy * s][x + dx * s] === c; s++)
+      line.push({ x: x + dx * s, y: y + dy * s });
+    for (let s = 1; inBounds(x - dx * s, y - dy * s) && board[y - dy * s][x - dx * s] === c; s++)
+      line.unshift({ x: x - dx * s, y: y - dy * s });
+    if (line.length >= 5) return line;
+  }
+  return null;
+}
+
+function place(x, y) {
+  if (winner || board[y][x]) return false;
+  board[y][x] = turn;
+  history.push({ x, y });
+  winLine = findWinLine(x, y);
+  if (winLine) winner = turn;
+  else if (history.length === N * N) winner = 'draw';
+  else turn = turn === BLACK ? WHITE : BLACK;
+  render();
+  return true;
+}
+
+// ---------- AI ----------
+// Shapes as strings: 1 = own stone, 0 = empty, 2 = opponent or edge.
+const FIVE = 1e7, WINNING = 1e6, DOUBLE3 = 1e5, WIN = 1e9;
+const F4 = ['11110', '01111', '11011', '10111', '11101'];
+const O3 = ['001110', '011100', '010110', '011010'];
+const T3 = ['11100', '00111', '11010', '01011', '10110', '01101', '10011', '11001', '10101', '01110'];
+const T2 = ['001100', '01010', '010010', '00110', '01100'];
+
+// Does pattern p occur in the 9-cell window s so that it covers the centre (index 4)?
+function at(s, p) {
+  for (let i = Math.max(0, 5 - p.length); i <= 4 && i + p.length <= 9; i++)
+    if (s.startsWith(p, i)) return true;
+  return false;
+}
+const anyAt = (s, ps) => ps.some(p => at(s, p));
+
+function window9(x, y, dx, dy, c) {
+  let s = '';
+  for (let k = -4; k <= 4; k++) {
+    if (k === 0) { s += '1'; continue; }
+    const X = x + dx * k, Y = y + dy * k;
+    if (!inBounds(X, Y)) s += '2';
+    else { const v = board[Y][X]; s += v === EMPTY ? '0' : v === c ? '1' : '2'; }
+  }
+  return s;
+}
+
+// What playing c at (x,y) creates: a score plus whether it makes a four.
+function moveInfo(x, y, c) {
+  let o4 = 0, f4 = 0, o3 = 0, t3 = 0, t2 = 0;
+  for (const [dx, dy] of DIRS) {
+    const s = window9(x, y, dx, dy, c);
+    if (at(s, '11111')) return { s: FIVE, four: true };
+    if (at(s, '011110')) o4++;
+    else if (anyAt(s, F4)) f4++;
+    else if (anyAt(s, O3)) o3++;
+    else if (anyAt(s, T3)) t3++;
+    else if (anyAt(s, T2)) t2++;
+  }
+  const four = o4 + f4 > 0, k = { four, o4, f4, o3 };
+  if (o4 || f4 >= 2 || (f4 && o3)) return { s: WINNING, ...k };
+  if (o3 >= 2) return { s: DOUBLE3, ...k };
+  return { s: f4 * 5000 + o3 * 4000 + t3 * 400 + t2 * 100, ...k };
+}
+
+function hasNeighbor(x, y) {
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++)
+    if ((dx || dy) && inBounds(x + dx, y + dy) && board[y + dy][x + dx]) return true;
+  return false;
+}
+
+function emptyNear() {
+  const out = [];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++)
+    if (!board[y][x] && hasNeighbor(x, y)) out.push({ x, y });
+  return out;
+}
+
+// Candidate moves for c, pruned to forced replies when there is a threat.
+function genMoves(c, K) {
+  const o = 3 - c;
+  const list = emptyNear().map(m => {
+    const a = moveInfo(m.x, m.y, c), d = moveInfo(m.x, m.y, o);
+    return { x: m.x, y: m.y, a: a.s, d: d.s, four: a.four };
+  });
+  const win = list.find(m => m.a >= FIVE);
+  if (win) return [win];
+  const block = list.filter(m => m.d >= FIVE);
+  if (block.length) return block;
+  const strong = list.filter(m => m.a >= WINNING);
+  if (strong.length) return [strong[0]];
+  list.sort((p, q) => (q.a + q.d * 0.9) - (p.a + p.d * 0.9));
+  const threat = list.filter(m => m.d >= WINNING);
+  if (threat.length) return list.filter(m => m.d >= WINNING || m.four).slice(0, K);
+  return list.slice(0, K);
+}
+
+// Static evaluation of the whole board for the side to move.
+const PATS = [['011110', 1e5], ...F4.map(p => [p, 1e4]), ...O3.map(p => [p, 1000]),
+  ...T3.map(p => [p, 100]), ...T2.map(p => [p, 30])];
+const LINES = [];
+{
+  for (let i = 0; i < N; i++) {
+    LINES.push([...Array(N)].map((_, k) => [k, i]), [...Array(N)].map((_, k) => [i, k]));
+  }
+  for (let d = -(N - 5); d <= N - 5; d++) {
+    const a = [], b = [];
+    for (let x = 0; x < N; x++) {
+      if (inBounds(x, x + d)) a.push([x, x + d]);
+      if (inBounds(x, N - 1 - x + d)) b.push([x, N - 1 - x + d]);
+    }
+    LINES.push(a, b);
+  }
+}
+function countPats(s) {
+  let t = 0, fours = 0;
+  for (const [p, w] of PATS) {
+    for (let i = s.indexOf(p); i !== -1; i = s.indexOf(p, i + 1)) { t += w; if (w >= 1e4) fours++; }
+  }
+  return [t, fours];
+}
+function evaluate(c) {
+  let mine = 0, theirs = 0, myFours = 0, theirOpen4 = 0;
+  for (const L of LINES) {
+    let sa = '2', sb = '2', any = false;
+    for (const [x, y] of L) {
+      const v = board[y][x];
+      if (v) any = true;
+      sa += v === EMPTY ? '0' : v === c ? '1' : '2';
+      sb += v === EMPTY ? '0' : v === c ? '2' : '1';
+    }
+    if (!any) continue;
+    const [a, fa] = countPats(sa + '2'), [b] = countPats(sb + '2');
+    mine += a; theirs += b; myFours += fa;
+    if ((sb + '2').includes('011110')) theirOpen4++;
+  }
+  if (myFours) return WIN / 2;       // side to move completes five
+  if (theirOpen4) return -WIN / 2;   // an open four cannot be stopped
+  return mine * 1.2 - theirs;
+}
+
+let budget = 0;
+function negamax(c, depth, alpha, beta) {
+  if (depth === 0 || --budget < 0) return evaluate(c);
+  const moves = genMoves(c, depth >= 3 ? 10 : 8);
+  if (!moves.length) return 0;
+  if (moves[0].a >= FIVE) return WIN + depth;
+  let best = -Infinity;
+  for (const m of moves) {
+    board[m.y][m.x] = c;
+    const v = -negamax(3 - c, depth - 1, -beta, -alpha);
+    board[m.y][m.x] = EMPTY;
+    if (v > best) best = v;
+    if (best > alpha) alpha = best;
+    if (alpha >= beta) break;
+  }
+  return best;
+}
+
+// Victory by continuous fours: returns the first move of a forced win for c, or null.
+let vcfBudget = 0;
+function fivePoints(m, c) {
+  const pts = [];
+  for (const [dx, dy] of DIRS) for (let k = -4; k <= 4; k++) {
+    const x = m.x + dx * k, y = m.y + dy * k;
+    if (k && inBounds(x, y) && !board[y][x] && moveInfo(x, y, c).s >= FIVE) pts.push({ x, y });
+  }
+  return pts;
+}
+function vcf(c, depth) {
+  if (depth > 14 || --vcfBudget < 0) return null;
+  const o = 3 - c, fours = [];
+  let oppFive = false;
+  for (const m of emptyNear()) {
+    const a = moveInfo(m.x, m.y, c);
+    if (a.s >= FIVE) return m;
+    if (a.four) fours.push(m);
+    if (!oppFive && moveInfo(m.x, m.y, o).s >= FIVE) oppFive = true;
+  }
+  if (oppFive) return null;
+  for (const m of fours) {
+    board[m.y][m.x] = c;
+    const pts = fivePoints(m, c);
+    let ok = pts.length >= 2;
+    if (pts.length === 1) {
+      const b = pts[0];
+      board[b.y][b.x] = o;
+      ok = !!vcf(c, depth + 1);
+      board[b.y][b.x] = EMPTY;
+    }
+    board[m.y][m.x] = EMPTY;
+    if (ok) return m;
+  }
+  return null;
+}
+
+function aiMove(c) {
+  if (history.length === 0) return { x: 7, y: 7 };
+  const o = 3 - c;
+  const moves = genMoves(c, 12);
+  if (moves.length === 1) return moves[0];
+  vcfBudget = 3000;
+  const win = vcf(c, 0);
+  if (win) return win;
+  budget = 60000;
+  let alpha = -Infinity;
+  const scored = moves.map(m => {
+    board[m.y][m.x] = c;
+    const v = -negamax(o, 3, -Infinity, -alpha);
+    board[m.y][m.x] = EMPTY;
+    if (v > alpha) alpha = v;
+    return { m, v: v + Math.random() };
+  }).sort((p, q) => q.v - p.v);
+  // Skip a move that hands the opponent a forced four-sequence win.
+  for (const { m } of scored.slice(0, 6)) {
+    board[m.y][m.x] = c;
+    vcfBudget = 800;
+    const lost = vcf(o, 0);
+    board[m.y][m.x] = EMPTY;
+    if (!lost) return m;
+  }
+  return scored[0].m;
+}
+
+function maybeAiMove() {
+  if (winner || turn !== aiColor() || isPuzzle()) return;
+  clearTimeout(aiTimer);
+  aiTimer = setTimeout(() => {
+    const c = turn, m = aiMove(c);
+    if (!m) return;
+    $('aiNote').textContent = teach ? `電腦下 ${cellName(m)}：${explain(m, c)}。` : '';
+    place(m.x, m.y);
+  }, 120);
+}
+
+// ---------- coaching ----------
+function coach(level, title, text) {
+  $('coach').className = 'coach ' + level;
+  $('coachTitle').textContent = title;
+  $('coachText').textContent = text;
+}
+function coachIdle() {
+  if (teach) coach('', '教練', '下一手吧。每一步我都會點評；橘圈、紅圈是對方的威脅點。卡住時按「提示」。');
+  else coach('', '教練', '打開「教學模式」：每一步都有點評，棋盤會標出對方的威脅，電腦的每一手也會說明用意。');
+}
+
+// Why a move is good, judged before it is played.
+function explain(m, c) {
+  const o = 3 - c, a = moveInfo(m.x, m.y, c), d = moveInfo(m.x, m.y, o);
+  if (a.s >= FIVE) return '連成五子';
+  if (d.s >= FIVE) return '擋住對方的四，不擋就輸';
+  if (a.o4) return '做成活四，兩頭都能連五，擋不住';
+  if (a.f4 >= 2) return '雙四，對方只能擋一個';
+  if (a.f4 && a.o3) return '四三：衝四同時做活三，必勝';
+  if (d.s >= WINNING) return '佔住對方的活四或四三點';
+  if (a.o3 >= 2) return '三三：同時做出兩個活三';
+  if (d.s >= DOUBLE3) return '破壞對方的三三點';
+  if (a.f4) return '衝四，逼對方應手、搶先手';
+  if (a.o3 && d.o3) return '做活三，同時擋住對方的發展';
+  if (a.o3) return '做活三，對方必須回應';
+  if (d.o3) return '擋在對方能做活三的位置';
+  return '佈局：靠近棋群，保留多條連線';
+}
+
+// Facts about the position before c plays (x,y).
+function preAnalyze(x, y, c) {
+  const o = 3 - c, cells = emptyNear();
+  const myFive = cells.filter(m => moveInfo(m.x, m.y, c).s >= FIVE);
+  const oppFive = cells.filter(m => moveInfo(m.x, m.y, o).s >= FIVE);
+  vcfBudget = 3000;
+  const myWin = myFive.length || oppFive.length ? null : vcf(c, 0);
+  return { myFive, oppFive, myWin, info: moveInfo(x, y, c), text: explain({ x, y }, c) };
+}
+
+// Best move for c in the position before (x,y) was played.
+function betterThan(x, y, c) {
+  board[y][x] = EMPTY;
+  const m = aiMove(c);
+  board[y][x] = c;
+  return m;
+}
+
+function review(pre, x, y, c) {
+  const o = 3 - c, same = m => m && m.x === x && m.y === y;
+  if (winner === c) return coach('good', '連五獲勝！', '漂亮。回頭看看是哪一手讓對方擋不住。');
+  if (pre.myFive.length) {
+    extra = [{ ...pre.myFive[0], kind: 'better' }];
+    return coach('bad', '錯過連五', `下在 ${cellName(pre.myFive[0])} 就贏了。每一手先檢查自己能不能連五。`);
+  }
+  if (pre.oppFive.length && !pre.oppFive.some(same)) {
+    extra = [{ ...pre.oppFive[0], kind: 'better' }];
+    return coach('bad', '沒擋對方的四', `對方已經有四，必須擋在 ${cellName(pre.oppFive[0])}。`);
+  }
+  if (pre.myWin && !same(pre.myWin) && !pre.info.four && pre.info.s < WINNING) {
+    extra = [{ ...pre.myWin, kind: 'better' }];
+    return coach('bad', '錯過必勝', `從 ${cellName(pre.myWin)} 開始連續衝四就能贏。進攻前先算一下有沒有一路衝四的手順。`);
+  }
+  if (!pre.info.four) {
+    const cells = emptyNear();
+    const oppWin = cells.find(m => moveInfo(m.x, m.y, o).s >= WINNING);
+    vcfBudget = 3000;
+    const oppVcf = oppWin ? null : vcf(o, 0);
+    const danger = oppWin || oppVcf;
+    if (danger) {
+      const better = betterThan(x, y, c);
+      extra = [{ ...danger, kind: 'threat' }, ...(better ? [{ ...better, kind: 'better' }] : [])];
+      const why = oppWin ? `對方下 ${cellName(oppWin)} 會做成活四或四三` : `對方從 ${cellName(oppVcf)} 開始可以連續衝四取勝`;
+      return coach('bad', '危險的一手', `${why}。${better ? `比較好的是 ${cellName(better)}：${explain(better, c)}。` : ''}`);
+    }
+  }
+  const level = pre.info.s >= 4000 || pre.oppFive.some(same) ? 'good' : '';
+  coach(level, level ? '好棋' : '還可以', `${cellName({ x, y })}：${pre.text}。`);
+}
+
+// ---------- puzzles (you play black) ----------
+const at2 = s => s.split(' ').map(t => ({ x: t.charCodeAt(0) - 65, y: N - +t.slice(1) }));
+const PUZZLES = [
+  { t: '找出連五點', goal: '黑先，一步獲勝。', kind: 'win', b: 'F8 G8 H8 I8', w: 'E8 G9 H7 I9',
+    why: '衝四只差一子，看清楚哪一頭還空著。' },
+  { t: '活三變活四', goal: '黑先勝。把三子變成兩頭都空的活四。', kind: 'win', b: 'G8 H8 I8', w: 'G9 I7 K6',
+    why: '活四兩頭都能連五，對方只擋得住一頭。' },
+  { t: '四三', goal: '黑先勝。找一手同時衝四又做活三的點。', kind: 'win', b: 'F8 G8 H8 I10 I9', w: 'E8 H7 G9 J11',
+    why: 'I8 橫向成四、縱向成活三。對方擋四，你把三變活四。' },
+  { t: '擋活三', goal: '白棋有活三。黑先，擋在對的位置。', kind: 'defend', b: 'H7 F10 J6', w: 'G9 H9 I9',
+    why: '擋活三要擋緊鄰的一端。擋遠端，對方補另一頭就成活四。' },
+  { t: '搶對方的四三點', goal: '白棋下一手就能四三。黑先，阻止它。', kind: 'defend', b: 'E7 G10 J6 K9 L4', w: 'F7 G7 H7 I9 I8',
+    why: 'I7 是白棋橫向衝四、縱向活三的交點，佔住它兩條線都斷了。' },
+  { t: '跳四＋活三', goal: '黑先勝。衝四不一定要連著下。', kind: 'win', b: 'I7 I6 I5 J9 K9', w: 'I4 H8 J7 L6 G6',
+    why: 'I9 讓縱向成為跳四（I9 _ I7 I6 I5），同時橫向 I9 J9 K9 成活三，就是四三。' },
+];
+
+function loadPuzzle(i) {
+  pz = (i + PUZZLES.length) % PUZZLES.length;
+  const P = PUZZLES[pz];
+  board = emptyBoard();
+  for (const m of at2(P.b)) board[m.y][m.x] = BLACK;
+  for (const m of at2(P.w)) board[m.y][m.x] = WHITE;
+  turn = BLACK; history = []; winner = null; winLine = null; pzDone = false; extra = [];
+  $('pzTitle').textContent = `第 ${pz + 1}／${PUZZLES.length} 題：${P.t}`;
+  $('pzGoal').textContent = P.goal;
+  coach('', '想好再下', '答錯可以按「悔棋」再試。卡住了按「提示」。');
+  render();
+}
+
+// Can c (to move) force a win: five now, a winning shape, or a four-sequence?
+function forcedWin(c) {
+  const cells = emptyNear();
+  const five = cells.find(m => moveInfo(m.x, m.y, c).s >= FIVE);
+  if (five) return five;
+  if (cells.some(m => moveInfo(m.x, m.y, 3 - c).s >= FIVE)) return null;
+  const w = cells.find(m => moveInfo(m.x, m.y, c).s >= WINNING);
+  if (w) return w;
+  vcfBudget = 5000;
+  return vcf(c, 0);
+}
+
+function puzzleMove(x, y) {
+  const P = PUZZLES[pz];
+  extra = [];
+  place(x, y);
+  if (winner === BLACK) { pzDone = true; return coach('good', '答對了！', P.why); }
+  if (P.kind === 'defend') {
+    pzDone = true;
+    const t = forcedWin(WHITE);
+    if (!t) return coach('good', '防守成功！', P.why);
+    extra = [{ ...t, kind: moveInfo(t.x, t.y, WHITE).s >= FIVE ? 'five' : 'threat' }]; render();
+    return coach('bad', '還擋不住', `白棋下 ${cellName(t)} 仍然會贏。按「悔棋」再試一次。`);
+  }
+  const r = aiMove(WHITE);
+  place(r.x, r.y);
+  if (forcedWin(BLACK)) return coach('', '很好，繼續', `白棋擋在 ${cellName(r)}。繼續進攻。`);
+  pzDone = true;
+  coach('bad', '失去勝機', `白棋擋在 ${cellName(r)} 之後，黑棋就沒有必勝了。按「悔棋」再試。`);
+}
+
+// ---------- input ----------
+canvas.addEventListener('click', e => {
+  if (isPuzzle() ? pzDone || winner || turn !== BLACK : turn === aiColor()) return;
+  const rect = canvas.getBoundingClientRect();
+  const scale = SIZE / rect.width;
+  const x = Math.round(((e.clientX - rect.left) * scale - PAD) / CELL);
+  const y = Math.round(((e.clientY - rect.top) * scale - PAD) / CELL);
+  if (!inBounds(x, y) || winner || board[y][x]) return;
+  if (isPuzzle()) return puzzleMove(x, y);
+  const c = turn, pre = teach ? preAnalyze(x, y, c) : null;
+  extra = [];
+  place(x, y);
+  if (pre) { review(pre, x, y, c); render(); }
+  maybeAiMove();
+});
+
+$('undo').addEventListener('click', () => {
+  if (!isPuzzle() && turn === aiColor() && !winner) return;
+  const ai = aiColor();
+  const last = history[history.length - 1];
+  const steps = ai && last && board[last.y][last.x] === ai ? 2 : 1;
+  for (let i = 0; i < steps && history.length; i++) {
+    const { x, y } = history.pop();
+    turn = board[y][x];
+    board[y][x] = EMPTY;
+  }
+  winner = null; winLine = null; pzDone = false; extra = [];
+  $('aiNote').textContent = '';
+  if (teach || isPuzzle()) coach('', '已悔棋', '再想想，這次換一步。');
+  render();
+  maybeAiMove();
+});
+
+$('hint').addEventListener('click', () => {
+  if (winner || (isPuzzle() ? pzDone || turn !== BLACK : turn === aiColor())) return;
+  const c = turn;
+  vcfBudget = 3000;
+  const v = vcf(c, 0);
+  const m = v || aiMove(c);
+  extra = [{ ...m, kind: 'hint' }];
+  coach('hint', '提示', `試試 ${cellName(m)}：${v && moveInfo(m.x, m.y, c).s < WINNING ? '從這裡開始連續衝四可以贏' : explain(m, c)}。`);
+  render();
+});
+
+$('teach').addEventListener('click', () => {
+  teach = !teach;
+  $('teach').setAttribute('aria-pressed', teach);
+  $('legend').hidden = !teach;
+  if (!isPuzzle()) coachIdle();
+  render();
+});
+
+$('pzPrev').addEventListener('click', () => loadPuzzle(pz - 1));
+$('pzNext').addEventListener('click', () => loadPuzzle(pz + 1));
+$('restart').addEventListener('click', reset);
+modeEl.addEventListener('change', reset);
+
+// Keep the game across live reloads of the page.
+window.claude?.hot?.snapshot?.(() => ({ mode: modeEl.value, moves: history, teach, pz }));
+
+function start(data) {
+  data = data || {};
+  if (data.mode) modeEl.value = data.mode;
+  if (data.teach) $('teach').click();
+  if (Number.isInteger(data.pz)) pz = data.pz;
+  reset();
+  clearTimeout(aiTimer);
+  if (!isPuzzle()) for (const m of data.moves || []) place(m.x, m.y);
+  maybeAiMove();
+}
+
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+// Offline play on the website (skipped inside the claude.ai viewer and for file://)
+if ('serviceWorker' in navigator && !window.claude && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</html>
