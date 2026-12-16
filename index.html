@@ -69,10 +69,15 @@ button:focus-visible,select:focus-visible{outline:2px solid #c0392b;outline-offs
       <option value="ai-white">對電腦（你執黑先手）</option>
       <option value="ai-black">對電腦（電腦執黑先手）</option>
       <option value="pvp">雙人對戰</option>
+      <option value="watch">電腦對電腦（觀戰）</option>
       <option value="puzzle">練習題</option>
     </select>
     <button id="undo">悔棋</button>
     <button id="restart">重新開始</button>
+  </div>
+  <div class="bar" id="watchBar" hidden>
+    <button id="step">下一步</button>
+    <button id="auto" aria-pressed="false">自動播放</button>
   </div>
   <p class="note">先連成五子者勝，無禁手。紅點是最後一手。</p>
 </div>
@@ -160,10 +165,12 @@ const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
 
 const $ = id => document.getElementById(id);
 let board, turn, history, winner, winLine, aiTimer = null;
-let teach = false, extra = [], pz = 0, pzDone = false;
+let teach = false, extra = [], pz = 0, pzDone = false, autoPlay = false;
 
 const isPuzzle = () => modeEl.value === 'puzzle';
-const aiColor = () => modeEl.value === 'ai-white' || isPuzzle() ? WHITE : modeEl.value === 'ai-black' ? BLACK : null;
+const isWatch = () => modeEl.value === 'watch';
+// In watch mode the computer plays whichever side is to move.
+const aiColor = () => isWatch() ? turn : modeEl.value === 'ai-white' || isPuzzle() ? WHITE : modeEl.value === 'ai-black' ? BLACK : null;
 const inBounds = (x, y) => x >= 0 && x < N && y >= 0 && y < N;
 const cellName = m => String.fromCharCode(65 + m.x) + (N - m.y);
 const emptyBoard = () => Array.from({ length: N }, () => Array(N).fill(EMPTY));
@@ -172,6 +179,8 @@ function reset() {
   clearTimeout(aiTimer);
   extra = []; $('aiNote').textContent = '';
   $('pz').hidden = !isPuzzle();
+  $('watchBar').hidden = !isWatch();
+  setAuto(false);
   if (isPuzzle()) { loadPuzzle(pz); return; }
   board = emptyBoard();
   turn = BLACK; history = []; winner = null; winLine = null;
@@ -185,7 +194,7 @@ function render() { draw(); updateStatus(); }
 // Marks shown on the board: coach extras plus, in teaching mode, the opponent's threat points.
 function currentMarks() {
   const marks = [...extra];
-  if (teach && !isPuzzle() && !winner && turn !== aiColor()) {
+  if (teach && !isPuzzle() && !winner && (isWatch() || turn !== aiColor())) {
     const o = 3 - turn;
     for (const m of emptyNear()) {
       const s = moveInfo(m.x, m.y, o).s;
@@ -262,7 +271,8 @@ function updateStatus() {
   const name = c => (c === BLACK ? '黑' : '白');
   const ai = aiColor();
   statusEl.classList.toggle('win', !!winner && winner !== 'draw');
-  if (isPuzzle()) statusEl.textContent = winner ? `${name(winner)}棋連五` : `練習題・${name(turn)}方下`;
+  if (isWatch()) statusEl.textContent = winner === 'draw' ? '平手' : winner ? `${name(winner)}棋獲勝！` : `輪到${name(turn)}棋（第 ${history.length + 1} 手）`;
+  else if (isPuzzle()) statusEl.textContent = winner ? `${name(winner)}棋連五` : `練習題・${name(turn)}方下`;
   else if (winner === 'draw') statusEl.textContent = '平手';
   else if (winner) statusEl.textContent = ai ? (winner === ai ? '電腦獲勝' : '你贏了！') : `${name(winner)}棋獲勝！`;
   else statusEl.textContent = turn === ai ? '電腦思考中…' : `輪到${name(turn)}棋（第 ${history.length + 1} 手）`;
@@ -497,15 +507,26 @@ function aiMove(c) {
   return scored[0].m;
 }
 
-function maybeAiMove() {
+// step = true plays one move in watch mode even when auto-play is paused.
+function maybeAiMove(step) {
   if (winner || turn !== aiColor() || isPuzzle()) return;
+  if (isWatch() && !autoPlay && !step) return;
   clearTimeout(aiTimer);
   aiTimer = setTimeout(() => {
     const c = turn, m = aiMove(c);
     if (!m) return;
-    $('aiNote').textContent = teach ? `電腦下 ${cellName(m)}：${explain(m, c)}。` : '';
+    $('aiNote').textContent = isWatch() ? `${c === BLACK ? '黑' : '白'}下 ${cellName(m)}：${explain(m, c)}。`
+      : teach ? `電腦下 ${cellName(m)}：${explain(m, c)}。` : '';
     place(m.x, m.y);
-  }, 120);
+    if (isWatch()) { if (winner) setAuto(false); else maybeAiMove(); }
+  }, isWatch() && autoPlay ? 900 : 120);
+}
+
+function setAuto(on) {
+  autoPlay = on;
+  $('auto').setAttribute('aria-pressed', on);
+  $('auto').textContent = on ? '暫停' : '自動播放';
+  if (!on && isWatch()) clearTimeout(aiTimer);
 }
 
 // ---------- coaching ----------
@@ -515,6 +536,7 @@ function coach(level, title, text) {
   $('coachText').textContent = text;
 }
 function coachIdle() {
+  if (isWatch()) return coach('', '觀戰', '按「下一步」一手一手看，或按「自動播放」。下方會說明每一手的用意；打開「教學模式」會標出輪到的一方要防的威脅點。');
   if (teach) coach('', '教練', '下一手吧。每一步我都會點評；橘圈、紅圈是對方的威脅點。卡住時按「提示」。');
   else coach('', '教練', '打開「教學模式」：每一步都有點評，棋盤會標出對方的威脅，電腦的每一手也會說明用意。');
 }
@@ -665,10 +687,11 @@ canvas.addEventListener('click', e => {
 });
 
 $('undo').addEventListener('click', () => {
-  if (!isPuzzle() && turn === aiColor() && !winner) return;
+  if (!isPuzzle() && !isWatch() && turn === aiColor() && !winner) return;
+  if (isWatch()) setAuto(false);
   const ai = aiColor();
   const last = history[history.length - 1];
-  const steps = ai && last && board[last.y][last.x] === ai ? 2 : 1;
+  const steps = !isWatch() && ai && last && board[last.y][last.x] === ai ? 2 : 1;
   for (let i = 0; i < steps && history.length; i++) {
     const { x, y } = history.pop();
     turn = board[y][x];
@@ -703,6 +726,8 @@ $('teach').addEventListener('click', () => {
 $('pzPrev').addEventListener('click', () => loadPuzzle(pz - 1));
 $('pzNext').addEventListener('click', () => loadPuzzle(pz + 1));
 $('restart').addEventListener('click', reset);
+$('step').addEventListener('click', () => { setAuto(false); maybeAiMove(true); });
+$('auto').addEventListener('click', () => { setAuto(!autoPlay); maybeAiMove(); });
 modeEl.addEventListener('change', reset);
 
 // Keep the game across live reloads of the page.

@@ -1,5 +1,5 @@
 ﻿// Offline support: network first (so updates arrive whenever online), cached copy when offline.
-const CACHE = 'gomoku-v1';
+const CACHE = 'gomoku-v2';
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.add('./')).then(() => self.skipWaiting()));
 });
